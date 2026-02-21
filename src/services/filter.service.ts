@@ -1,21 +1,15 @@
-import { Transaction, InvalidTransaction } from "../models/transaction.model";
+import { Transaction, InvalidTransaction, TransactionWithK } from "../models/transaction.model";
 import { QPeriod, PPeriod, KPeriod } from "../models/period.model";
-
-function isInPeriod(date: string, start: string, end: string): boolean {
-  const d = new Date(date).getTime();
-  return (
-    d >= new Date(start).getTime() &&
-    d <= new Date(end).getTime()
-  );
-}
+import { calculateCeilingAndRemanent } from "../utils/transactions.utils";
+import { applyQRules, applyPRules, belongsToK } from "../utils/period.utils";
 
 export function filterTransactions(
   q: QPeriod[],
   p: PPeriod[],
   k: KPeriod[],
-  transactions: Transaction[]
+  transactions: Transaction[],
 ) {
-  const valid: any[] = [];
+  const valid: TransactionWithK[] = [];
   const invalid: InvalidTransaction[] = [];
   const seen = new Set<string>();
 
@@ -29,53 +23,24 @@ export function filterTransactions(
     }
     seen.add(key);
 
-    // Negative amount
+    // Negative check
     if (tx.amount < 0) {
-      invalid.push({
-        ...tx,
-        message: "Negative amounts are not allowed",
-      });
+      invalid.push({ ...tx, message: "Negative amounts are not allowed" });
       continue;
     }
 
-    // STEP 1: Calculate ceiling & remanent
-    const ceiling = Math.ceil(tx.amount / 100) * 100;
-    let remanent = ceiling - tx.amount;
+    // Base calculation
+    let { ceiling, remanent } = calculateCeilingAndRemanent(tx.amount);
 
-    // STEP 2: Apply Q (latest-start rule)
-    const matchingQ = q
-      .filter(period => isInPeriod(tx.date, period.start, period.end))
-      .sort((a, b) =>
-        new Date(b.start).getTime() - new Date(a.start).getTime()
-      );
+    // Apply q rules (fixed override)
+    remanent = applyQRules({ ...tx, remanent }, q);
 
-    if (matchingQ.length > 0) {
-      remanent = matchingQ[0].fixed;
-    }
+    // Apply p rules (extra addition)
+    remanent = applyPRules(remanent, tx, p);
 
-    // STEP 3: Apply P (add all extras)
-    const matchingP = p.filter(period =>
-      isInPeriod(tx.date, period.start, period.end)
-    );
-
-    if (matchingP.length > 0) {
-      const totalExtra = matchingP.reduce(
-        (sum, period) => sum + period.extra,
-        0
-      );
-      remanent += totalExtra;
-    }
-
-    // STEP 4: Check if belongs to at least one K
-    const inK = k.some(period =>
-      isInPeriod(tx.date, period.start, period.end)
-    );
-
-    if (!inK) {
-      invalid.push({
-        ...tx,
-        message: "Transaction outside K period",
-      });
+    // Check k membership
+    if (!belongsToK(tx, k)) {
+      invalid.push({ ...tx, message: "Transaction outside K period" });
       continue;
     }
 
@@ -84,7 +49,7 @@ export function filterTransactions(
       amount: tx.amount,
       ceiling,
       remanent,
-      inKPeriod: true
+      inKPeriod: true,
     });
   }
 

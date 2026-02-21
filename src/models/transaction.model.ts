@@ -13,3 +13,5 @@ export interface Transaction {
 export interface InvalidTransaction extends Transaction {
   message: string;
 }
+
+export interface TransactionWithK extends Transaction { inKPeriod: boolean; }

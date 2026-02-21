@@ -17,7 +17,7 @@ export function validateTransactions(
 
   const valid: Transaction[] = [];
   const invalid: InvalidTransaction[] = [];
-  //const duplicate: Transaction[] = [];
+  const duplicate: InvalidTransaction[]=[];
 
   const seen = new Set<string>();
 
@@ -26,7 +26,7 @@ export function validateTransactions(
 
     // duplicate check
     if (seen.has(key)) {
-      invalid.push({ ...tx, message: "Duplicate transaction" });
+      duplicate.push({ ...tx, message: "Duplicate transaction" });
       continue;
     }
     seen.add(key);
@@ -52,5 +52,5 @@ export function validateTransactions(
     valid.push(tx);
   }
 
-  return { valid, invalid };
+  return { valid, invalid, duplicate };
 }
