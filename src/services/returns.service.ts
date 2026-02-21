@@ -5,7 +5,6 @@ import { calculateCeilingAndRemanent } from "../utils/transactions.utils";
 import { applyQRules, applyPRules, belongsToK } from "../utils/period.utils";
 import { compound, adjustForInflation, calculateTaxBenefit } from "../utils/finance.utils";
 
-
 export function calculateNpsReturns(
   age: number,
   wage: number,
@@ -22,32 +21,36 @@ export function calculateNpsReturns(
 
   const years = age < 60 ? 60 - age : 5;
 
-  const savingsByDates = k.map(period => {
-    // For each k period, recalc remanents with q/p rules
-    const amount = valid
-      .filter(tx => new Date(tx.date) >= new Date(period.start) &&
-                    new Date(tx.date) <= new Date(period.end))
-      .reduce((sum, tx) => {
-        let { ceiling, remanent } = calculateCeilingAndRemanent(tx.amount);
-        remanent = applyQRules({ ...tx, remanent }, q);
-        remanent = applyPRules(remanent, tx, p);
-        return sum + remanent;
-      }, 0);
+  // Pre-group savings by k periods
+  const savingsByDates: Record<string, { start: string; end: string; amount: number }> = {};
+  k.forEach(period => {
+    const key = `${period.start}_${period.end}`;
+    savingsByDates[key] = { start: period.start, end: period.end, amount: 0 };
+  });
 
+  // Single pass over transactions
+  for (const tx of valid) {
+    let { remanent } = calculateCeilingAndRemanent(tx.amount);
+    remanent = applyQRules({ ...tx, remanent }, q);
+    remanent = applyPRules(remanent, tx, p);
+
+    for (const period of k) {
+      if (belongsToK(tx, [period])) {
+        const key = `${period.start}_${period.end}`;
+        savingsByDates[key].amount += remanent;
+      }
+    }
+  }
+
+  const savingsByDatesArr = Object.values(savingsByDates).map(({ start, end, amount }) => {
     const A = compound(amount, 0.0711, years);
     const real = adjustForInflation(A, inflation, years);
     const taxBenefit = calculateTaxBenefit(wage * 12, amount);
 
-    return {
-      start: period.start,
-      end: period.end,
-      amount,
-      profit: real - amount,
-      taxBenefit
-    };
+    return { start, end, amount, profit: real - amount, taxBenefit };
   });
 
-  return { totalTransactionAmount, totalCeiling, savingsByDates };
+  return { totalTransactionAmount, totalCeiling, savingsByDates: savingsByDatesArr };
 }
 
 export function calculateIndexReturns(
@@ -65,28 +68,31 @@ export function calculateIndexReturns(
 
   const years = age < 60 ? 60 - age : 5;
 
-  const savingsByDates = k.map(period => {
-    const amount = valid
-      .filter(tx => new Date(tx.date) >= new Date(period.start) &&
-                    new Date(tx.date) <= new Date(period.end))
-      .reduce((sum, tx) => {
-        let { ceiling, remanent } = calculateCeilingAndRemanent(tx.amount);
-        remanent = applyQRules({ ...tx, remanent }, q);
-        remanent = applyPRules(remanent, tx, p);
-        return sum + remanent;
-      }, 0);
+  const savingsByDates: Record<string, { start: string; end: string; amount: number }> = {};
+  k.forEach(period => {
+    const key = `${period.start}_${period.end}`;
+    savingsByDates[key] = { start: period.start, end: period.end, amount: 0 };
+  });
 
+  for (const tx of valid) {
+    let { remanent } = calculateCeilingAndRemanent(tx.amount);
+    remanent = applyQRules({ ...tx, remanent }, q);
+    remanent = applyPRules(remanent, tx, p);
+
+    for (const period of k) {
+      if (belongsToK(tx, [period])) {
+        const key = `${period.start}_${period.end}`;
+        savingsByDates[key].amount += remanent;
+      }
+    }
+  }
+
+  const savingsByDatesArr = Object.values(savingsByDates).map(({ start, end, amount }) => {
     const A = compound(amount, 0.1449, years);
     const real = adjustForInflation(A, inflation, years);
 
-    return {
-      start: period.start,
-      end: period.end,
-      amount,
-      profit: real - amount,
-      taxBenefit: 0
-    };
+    return { start, end, amount, profit: real - amount, taxBenefit: 0 };
   });
 
-  return { totalTransactionAmount, totalCeiling, savingsByDates };
+  return { totalTransactionAmount, totalCeiling, savingsByDates: savingsByDatesArr };
 }
